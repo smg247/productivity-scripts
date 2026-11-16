@@ -1,18 +1,26 @@
 ---
 name: extended-deep-review
-description: Runs the deep-review multi-specialist panel review with three additions — an opinionated styling reviewer that enforces the personal style opinions in style-opinions.md (naming, error handling, dead code, testing, performance, and nitpicks distilled from the reviewer's style profile), a scope-creep filter that labels out-of-scope findings without posting them by default, and concise, human-sounding PR comments instead of the verbose structured verdict. Use when the user asks for a deep review that also applies their personal style opinions, or invokes extended-deep-review.
+description: Runs the deep-review multi-specialist panel review with extra specialists and output changes — an opinionated styling reviewer that enforces the personal style opinions in style-opinions.md, a patterns reviewer that checks new code follows the surrounding codebase's patterns and is free of code smells, a right-sizing reviewer that flags over-engineering (and hacks) relative to the problem being solved, a scope-creep filter that labels out-of-scope findings without posting them by default, and concise, human-sounding PR comments instead of the verbose structured verdict. Use when the user asks for a deep review that also applies their personal style opinions, or invokes extended-deep-review.
 ---
 
 # Extended Deep Review
 
 This skill is a wrapper around the existing `deep-review` skill (the
 multi-specialist panel review from the `code-review` plugin). Run the
-deep-review procedure exactly as defined, with three additions: an
-extra panel specialist, **styling**, which enforces the personal
-style opinions in [style-opinions.md](style-opinions.md); a
-**scope-creep filter** in final synthesis; and a rewrite of anything
-posted to the PR so it reads like a human reviewer wrote it (see
-"PR comment style" below).
+deep-review procedure exactly as defined, with these additions:
+
+- Three extra panel specialists:
+  - **styling** — enforces the personal style opinions in
+    [style-opinions.md](style-opinions.md).
+  - **patterns** — checks that new code follows the patterns around it
+    in the codebase and is free of code smells
+    ([specialists/patterns.md](specialists/patterns.md)).
+  - **right-sizing** — checks that the change is proportionate to the
+    problem: not over-engineered, but not a hack either
+    ([specialists/right-sizing.md](specialists/right-sizing.md)).
+- A **scope-creep filter** in final synthesis.
+- A rewrite of anything posted to the PR so it reads like a human
+  reviewer wrote it (see "PR comment style" below).
 
 ## Procedure
 
@@ -21,38 +29,45 @@ posted to the PR so it reads like a human reviewer wrote it (see
    `deep-review` skill, or `/code-review:deep-review`). Read its
    SKILL.md.
 2. Execute that procedure **exactly as written**, with only the
-   modifications below ("The styling specialist", "Scope-creep
-   filter", and "PR comment style"). Forward all
-   arguments unchanged — flags (`--serial`, `--comment`,
-   `--coderabbit`, `--codex`), `-reviewer` exclusions, and PR/MR
-   identifiers all pass through to deep-review.
+   modifications below ("Added specialists", "Scope-creep filter",
+   and "PR comment style"). Forward all arguments unchanged — flags
+   (`--serial`, `--comment`, `--coderabbit`, `--codex`), `-reviewer`
+   exclusions, and PR/MR identifiers all pass through to deep-review.
 
-## The styling specialist
+## Added specialists
 
-Add `styling` to the specialist roster alongside bugs, adversarial,
-security, architecture, consistency, qa, and writer. It participates
-in every phase like any other specialist:
+Add `styling`, `patterns`, and `right-sizing` to the specialist roster
+alongside bugs, adversarial, security, architecture, consistency, qa,
+and writer. Each participates in every phase like any other
+specialist:
 
-- **Parallel mode (default)**: launch it in the same batch as the
+- **Parallel mode (default)**: launch them in the same batch as the
   other specialist sub-agents, in a single message.
-- **Serial mode (`--serial`)**: run it inline after the other
-  specialists, in roster order (last).
-- `-styling` excludes it, exactly like any other specialist.
-- **Completeness gate**: it must produce findings (or an explicit "no
-  issues" with what was checked); re-dispatch once on failure like
+- **Serial mode (`--serial`)**: run them inline after the other
+  specialists, in the order styling, patterns, right-sizing.
+- `-styling`, `-patterns`, and `-right-sizing` exclude them, exactly
+  like any other specialist.
+- **Completeness gate**: each must produce findings (or an explicit
+  "no issues" with what was checked); re-dispatch once on failure like
   the others.
-- **Panel arbiter**: treat it as a peer specialist — deduplicate and
-  synthesize its findings with the rest. Do **not** filter its
-  findings out as "style nitpicks": they are explicitly requested
-  opinions. However, styling findings must never affect the
-  disposition — they cannot make a review REQUEST_CHANGES.
+- **Prior reviews**: pass prior panel findings to them the same way
+  deep-review does for its own specialists.
 
-### Styling specialist prompt
+### Prompts
 
-Before dispatch, resolve the absolute path of `style-opinions.md` in
-this skill's directory (the directory containing this SKILL.md). Give
-the styling sub-agent — or apply inline, in serial mode — this
-prompt, with `<style-opinions-path>` replaced by that absolute path:
+Before dispatch, resolve the absolute path of this skill's directory
+(the directory containing this SKILL.md). Do not use bare relative
+paths — sub-agents may not share this working directory.
+
+- **patterns** and **right-sizing**: give the sub-agent (or apply
+  inline, in serial mode) the prompt "You are a {specialist}
+  reviewer. Read `<skill-dir>/specialists/{specialist}.md` and follow
+  it.", plus the same context deep-review gives its own specialists
+  (diff/PR scope, prior findings) and the findings JSON schema. Also
+  give both the absolute path of `style-opinions.md` so they can avoid
+  restating or contradicting it.
+- **styling**: use the prompt below, with `<style-opinions-path>`
+  replaced by `<skill-dir>/style-opinions.md`:
 
 > You are an opinionated styling reviewer. Read
 > `<style-opinions-path>` — those are the style opinions you enforce.
@@ -71,9 +86,40 @@ prompt, with `<style-opinions-path>` replaced by that absolute path:
 
 ### Severity
 
-Styling findings are `SUGGESTION` or `NOTE`, never `BLOCKING`. Style
-opinions surface in the verdict's Optional Follow-ups, not Required
-Actions.
+- **styling** and **patterns**: `SUGGESTION` or `NOTE`, never
+  `BLOCKING`. Their findings surface in the verdict's Optional
+  Follow-ups, not Required Actions, and can never make a review
+  REQUEST_CHANGES.
+- **right-sizing**: usually `SUGGESTION` or `NOTE`. It may return
+  `BLOCKING` only for gross disproportion (a concrete, sound
+  alternative roughly an order of magnitude smaller, or wholly
+  unnecessary machinery) or a hack that will predictably break. The
+  arbiter must verify the proposed alternative is concrete and sound
+  before letting a right-sizing `BLOCKING` stand; otherwise downgrade
+  it to `SUGGESTION`.
+
+### Panel arbiter
+
+Treat all three as peer specialists — deduplicate and synthesize
+their findings with the rest. Do **not** filter their findings out as
+"style nitpicks": they are explicitly requested opinions.
+
+Expected overlaps and how to resolve them:
+
+- **patterns vs. consistency**: consistency owns duplicate helpers,
+  naming, and import/file conventions; patterns owns structural
+  approach and smells. Merge findings on the same line into one.
+- **right-sizing vs. architecture**: both may flag premature
+  abstraction. Merge them, keeping right-sizing's concrete
+  alternative and size comparison.
+- **patterns vs. right-sizing**: these can pull in opposite
+  directions (patterns: "extract this like the neighbors do";
+  right-sizing: "this layer is unnecessary"). Resolve by asking which
+  one matches the codebase: following an established local pattern
+  beats a smaller line count, but an abstraction justified only by a
+  pattern the codebase doesn't actually use loses to the simpler
+  version. Never post both sides of a conflict — pick one and post
+  that.
 
 ## Scope-creep filter
 
@@ -178,6 +224,13 @@ that scaffolding appears in what you post. Instead:
   worth a look".
 - Styling findings are stated as plain preferences: "any reason
   this error is assigned to `_`? Seems worth handling."
+- Patterns findings point at the neighbor they diverge from: "the
+  other reconcilers take the client in the constructor
+  (`foo_controller.go:40`) — worth doing the same here."
+- Right-sizing findings name the concrete smaller (or sturdier)
+  alternative and roughly how much it saves: "I think the interface
+  and factory can go — there's only one implementation. Calling
+  `fetchFromGitHub` directly is ~30 lines instead of ~300."
 - Keep the mechanics from Step 6.2 exactly as defined: pin to the
   reviewed head SHA, `path`/`line`/`side` (never `position`), no
   `"event"` field, the 30-comment cap, and the approval gate.
@@ -201,9 +254,26 @@ Examples:
 > sets.New[T] over the map[string]struct{} here — apimachinery's
 > already in go.mod.
 
-## Editing the opinions
+> Every other handler in this package does validation up front and
+> returns early (see `create.go:58`) — this one nests it four levels
+> deep. Flipping to guard clauses would make it match.
+
+> Do we need the plugin registry? There's one plugin and nothing on
+> the horizon that'd add a second. A plain function call would cut
+> this to ~40 lines.
+
+> This string-matches the error message to detect not-found — that'll
+> break the next time the message changes. `apierrors.IsNotFound(err)`
+> does the same thing properly.
+
+## Editing the opinions and specialists
 
 The opinions live in [style-opinions.md](style-opinions.md) next to
 this SKILL.md. That file is the single source of truth — edit it to
 add, change, or remove opinions; nothing else needs to change. Keep
 each opinion short and actionable so the specialist can enforce it.
+
+The patterns and right-sizing specialists' prompts live in
+[specialists/](specialists/). Edit those files to tune what they look
+for; SKILL.md only needs to change when adding or removing a
+specialist.
