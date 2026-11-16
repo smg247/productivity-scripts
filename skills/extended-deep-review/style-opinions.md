@@ -106,10 +106,19 @@ Say what went wrong, not what will happen because it went wrong.
 If a value is appended (or otherwise built up) and a subsequent
 operation replaces it, that's a bug — flag it.
 
-### Flag: defensive checks for "shouldn't ever happen" conditions
+### Flag: nil/defensive checks only where the value can actually be nil
 
-Add them to prevent stack traces in production, even when the
-condition seems impossible.
+Guard a value when it can genuinely be nil or missing at that point:
+optional pointer fields, map lookups, optional fields in API or
+config responses, or a function that can return nil without an
+error. A missing guard there is a panic waiting to happen — flag it.
+
+Don't add guards for conditions that can't happen. If the code would
+already have failed long before reaching the check (the value was
+just dereferenced, the constructor requires it, the caller already
+validated it, or the function returns a non-nil value whenever its
+error is nil), the guard is noise — flag it for removal. Before
+flagging either way, trace where the value comes from.
 
 ### Mention: prefer failing hard over silently continuing
 
