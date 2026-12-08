@@ -7,8 +7,9 @@ balance, not minimalism.
 ## Step 1 — Pin down the actual problem
 
 Before judging the solution, state the problem in one or two
-sentences. Use the PR title/description, linked issue, commit
-messages, and the tests the PR adds. If the stated goal and the diff
+sentences. Use the PR title/description, the Jira issue the
+orchestrator passes you (if any), commit messages, and the tests the
+PR adds. If the stated goal and the diff
 disagree, judge against what the change actually needs to accomplish,
 and note the mismatch.
 

@@ -1,6 +1,6 @@
 ---
 name: extended-deep-review
-description: Runs the deep-review multi-specialist panel review with extra specialists and output changes — an opinionated styling reviewer that enforces the personal style opinions in style-opinions.md, a patterns reviewer that checks new code follows the surrounding codebase's patterns and is free of code smells, a right-sizing reviewer that flags over-engineering (and hacks) relative to the problem being solved, a scope-creep filter that labels out-of-scope findings without posting them by default, and concise, human-sounding PR comments instead of the verbose structured verdict. Use when the user asks for a deep review that also applies their personal style opinions, or invokes extended-deep-review.
+description: Runs the deep-review multi-specialist panel review with extra specialists and output changes — an opinionated styling reviewer that enforces the personal style opinions in style-opinions.md, a patterns reviewer that checks new code follows the surrounding codebase's patterns and is free of code smells, a right-sizing reviewer that flags over-engineering (and hacks) relative to the problem being solved, a correctness reviewer that checks the change against its Jira issue's acceptance criteria (blocking on missed criteria, suggesting on unrequested additions), a scope-creep filter that labels out-of-scope findings without posting them by default, and concise, human-sounding PR comments instead of the verbose structured verdict. Use when the user asks for a deep review that also applies their personal style opinions, or invokes extended-deep-review.
 ---
 
 # Extended Deep Review
@@ -9,7 +9,7 @@ This skill is a wrapper around the existing `deep-review` skill (the
 multi-specialist panel review from the `code-review` plugin). Run the
 deep-review procedure exactly as defined, with these additions:
 
-- Three extra panel specialists:
+- Four extra panel specialists:
   - **styling** — enforces the personal style opinions in
     [style-opinions.md](style-opinions.md).
   - **patterns** — checks that new code follows the patterns around it
@@ -18,6 +18,11 @@ deep-review procedure exactly as defined, with these additions:
   - **right-sizing** — checks that the change is proportionate to the
     problem: not over-engineered, but not a hack either
     ([specialists/right-sizing.md](specialists/right-sizing.md)).
+  - **correctness** — checks the change against its Jira issue's
+    acceptance criteria: nothing missed, nothing unrequested added
+    ([specialists/correctness.md](specialists/correctness.md)).
+- A **Jira lookup** before dispatch that feeds correctness and
+  right-sizing.
 - A **scope-creep filter** in final synthesis.
 - A rewrite of anything posted to the PR so it reads like a human
   reviewer wrote it (see "PR comment style" below).
@@ -29,24 +34,68 @@ deep-review procedure exactly as defined, with these additions:
    `deep-review` skill, or `/code-review:deep-review`). Read its
    SKILL.md.
 2. Execute that procedure **exactly as written**, with only the
-   modifications below ("Added specialists", "Scope-creep filter",
-   and "PR comment style"). Forward all arguments unchanged — flags
+   modifications below ("Jira lookup", "Added specialists",
+   "Scope-creep filter", and "PR comment style"). Forward all arguments unchanged — flags
    (`--serial`, `--comment`, `--coderabbit`, `--codex`), `-reviewer`
    exclusions, and PR/MR identifiers all pass through to deep-review.
 
+## Jira lookup
+
+Before dispatching specialists, find the Jira issue the change is for.
+Do this once, in the orchestrator. Specialists get the result and
+never fetch Jira themselves.
+
+1. **NO-JIRA opt-out.** If the PR title starts with `NO-JIRA`
+   (case-insensitive, e.g. `NO-JIRA: fix typo`), skip the lookup and
+   the correctness specialist. In the in-session verdict, say
+   correctness was skipped because of `NO-JIRA`. Don't warn.
+2. **Find keys.** Look for Jira keys (`ABC-123`) and Jira browse URLs
+   (`.../browse/ABC-123`), checking sources in this order and
+   stopping at the first source that has any:
+   1. PR title
+   2. PR description
+   3. PR comments: conversation comments, review bodies, and inline
+      review comments
+   Without a PR (local branch review), check the branch name, then
+   commit messages on the branch.
+   Collect every distinct key from that source. Things like `UTF-8`
+   or `SHA-256` match the key pattern, so ignore obvious non-issues
+   and let the fetch weed out the rest.
+3. **Fetch.** Use the `atlassian` MCP server (`getJiraIssue`; call
+   `getAccessibleAtlassianResources` first if you need the cloud ID).
+   Fetch each key's summary, description, acceptance criteria field
+   if present, status, and comments. Drop keys that don't resolve to
+   an issue.
+4. **No issue found.** If no key was found, or none resolved, skip
+   the correctness specialist and put a visible warning at the top
+   of the in-session verdict. Say which it was: no key found in the
+   title, description, or comments, or which key(s) failed to fetch
+   and the error (for example, the `atlassian` server isn't
+   authorized). Suggest adding the key to the PR, or prefixing the
+   title with `NO-JIRA`. Don't post this warning to the PR.
+5. **Pass it on.** Give the fetched issue(s) (key, summary,
+   description, acceptance criteria, relevant comments) to the
+   correctness specialist, and also to right-sizing so its problem
+   statement in Step 1 matches the ticket.
+
 ## Added specialists
 
-Add `styling`, `patterns`, and `right-sizing` to the specialist roster
-alongside bugs, adversarial, security, architecture, consistency, qa,
-and writer. Each participates in every phase like any other
+Add `styling`, `patterns`, `right-sizing`, and `correctness` to the
+specialist roster alongside bugs, adversarial, security, architecture,
+consistency, qa, and writer. Each participates in every phase like any other
 specialist:
 
 - **Parallel mode (default)**: launch them in the same batch as the
   other specialist sub-agents, in a single message.
 - **Serial mode (`--serial`)**: run them inline after the other
-  specialists, in the order styling, patterns, right-sizing.
-- `-styling`, `-patterns`, and `-right-sizing` exclude them, exactly
-  like any other specialist.
+  specialists, in the order styling, patterns, right-sizing,
+  correctness.
+- `-styling`, `-patterns`, `-right-sizing`, and `-correctness`
+  exclude them, exactly like any other specialist. `-correctness`
+  also skips the Jira lookup, unless right-sizing still runs.
+- **Correctness only runs when the Jira lookup found an issue.** When
+  it's skipped (`NO-JIRA`, no issue found, or excluded), don't
+  dispatch it, and the completeness gate doesn't apply.
 - **Completeness gate**: each must produce findings (or an explicit
   "no issues" with what was checked); re-dispatch once on failure like
   the others.
@@ -59,13 +108,15 @@ Before dispatch, resolve the absolute path of this skill's directory
 (the directory containing this SKILL.md). Do not use bare relative
 paths — sub-agents may not share this working directory.
 
-- **patterns** and **right-sizing**: give the sub-agent (or apply
-  inline, in serial mode) the prompt "You are a {specialist}
-  reviewer. Read `<skill-dir>/specialists/{specialist}.md` and follow
-  it.", plus the same context deep-review gives its own specialists
-  (diff/PR scope, prior findings) and the findings JSON schema. Also
-  give both the absolute path of `style-opinions.md` so they can avoid
-  restating or contradicting it.
+- **patterns**, **right-sizing**, and **correctness**: give the
+  sub-agent (or apply inline, in serial mode) the prompt "You are a
+  {specialist} reviewer. Read `<skill-dir>/specialists/{specialist}.md`
+  and follow it.", plus the same context deep-review gives its own
+  specialists (diff/PR scope, prior findings) and the findings JSON
+  schema. Also give patterns and right-sizing the absolute path of
+  `style-opinions.md` so they can avoid restating or contradicting
+  it. Give correctness and right-sizing the PR title and description
+  and the Jira issue(s) from the lookup.
 - **styling**: use the prompt below, with `<style-opinions-path>`
   replaced by `<skill-dir>/style-opinions.md`:
 
@@ -97,10 +148,20 @@ paths — sub-agents may not share this working directory.
   arbiter must verify the proposed alternative is concrete and sound
   before letting a right-sizing `BLOCKING` stand; otherwise downgrade
   it to `SUGGESTION`.
+- **correctness**: `BLOCKING` for an explicit acceptance criterion
+  that's missed or only partly met, with no sign it's handled
+  elsewhere. These go in Required Actions and make the review
+  REQUEST_CHANGES like any other blocking finding. Before letting one
+  stand, the arbiter must confirm against the diff that the criterion
+  really isn't met, and that nothing in the PR, its comments, or the
+  Jira says it's covered elsewhere. If it is met or covered, drop the
+  finding or downgrade it to `NOTE`. Unrequested additions and missed
+  *inferred* requirements are `SUGGESTION` or `NOTE`, never
+  `BLOCKING`.
 
 ### Panel arbiter
 
-Treat all three as peer specialists — deduplicate and synthesize
+Treat all four as peer specialists — deduplicate and synthesize
 their findings with the rest. Do **not** filter their findings out as
 "style nitpicks": they are explicitly requested opinions.
 
@@ -120,6 +181,14 @@ Expected overlaps and how to resolve them:
   pattern the codebase doesn't actually use loses to the simpler
   version. Never post both sides of a conflict — pick one and post
   that.
+- **correctness vs. right-sizing**: correctness owns features and
+  behavior the ticket didn't ask for. Right-sizing owns the requested
+  thing being built bigger than needed. If both flag the same code,
+  merge into one finding and keep correctness's framing ("the ticket
+  doesn't ask for this").
+- **correctness vs. qa**: qa may flag missing tests for the same
+  behavior a missed criterion covers. Merge them, keeping the
+  correctness severity and quoting the criterion.
 
 ## Scope-creep filter
 
@@ -142,6 +211,11 @@ A finding is scope creep when any of these apply:
   pinned to a changed line.
 - It describes future or hypothetical work rather than something the
   current changes need before merge.
+
+Correctness `missed_ac` findings are always `in_scope`, even when
+nothing relevant was changed: the missing work is exactly what the PR
+was supposed to do. Correctness `addition` findings sit on changed
+lines and get classified like any other finding.
 
 Do not downgrade a finding merely because fixing it requires touching
 more files than the PR changed. If the reviewed change introduces,
@@ -231,6 +305,14 @@ that scaffolding appears in what you post. Instead:
   alternative and roughly how much it saves: "I think the interface
   and factory can go — there's only one implementation. Calling
   `fetchFromGitHub` directly is ~30 lines instead of ~300."
+- Missed acceptance criteria usually have no good line to pin to.
+  Put them in the top-level comment (or the review body), quoting or
+  paraphrasing the criterion: "PROJ-123 also asks for the
+  `--dry-run` flag to skip the write. I don't see that anywhere.
+  Is it coming in a follow-up?" Unrequested additions go inline,
+  phrased as a question: "the ticket doesn't mention changing the
+  default timeout. Was that intentional, or should it be its own
+  change?"
 - Keep the mechanics from Step 6.2 exactly as defined: pin to the
   reviewed head SHA, `path`/`line`/`side` (never `position`), no
   `"event"` field, the 30-comment cap, and the approval gate.
@@ -273,7 +355,7 @@ this SKILL.md. That file is the single source of truth — edit it to
 add, change, or remove opinions; nothing else needs to change. Keep
 each opinion short and actionable so the specialist can enforce it.
 
-The patterns and right-sizing specialists' prompts live in
+The patterns, right-sizing, and correctness specialists' prompts live in
 [specialists/](specialists/). Edit those files to tune what they look
 for; SKILL.md only needs to change when adding or removing a
 specialist.
