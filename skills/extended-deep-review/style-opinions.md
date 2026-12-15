@@ -229,6 +229,12 @@ Cover all relevant combinations of conditions.
 Use distinct values to verify behavior — identical values that don't
 prove correctness get flagged.
 
+### Flag: use `cmp.Diff` for Go unit test comparisons
+
+Prefer `github.com/google/go-cmp/cmp.Diff` for comparing expected and
+actual values in Go unit tests. Recommend replacing manual equality
+checks that produce unclear failures.
+
 ### Flag: preserve deterministic order in ordering-dependent integration tests
 
 ### Flag: remove version-based test skips when CI supports the required version
