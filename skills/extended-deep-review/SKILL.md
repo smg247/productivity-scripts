@@ -24,6 +24,8 @@ deep-review procedure exactly as defined, with these additions:
 - A **Jira lookup** before dispatch that feeds correctness and
   right-sizing.
 - A **scope-creep filter** in final synthesis.
+- A dedicated **Style Opinions** section in the verdict, separate from
+  Required Actions and Optional Follow-ups.
 - A rewrite of anything posted to the PR so it reads like a human
   reviewer wrote it (see "PR comment style" below).
 
@@ -215,9 +217,10 @@ paths — sub-agents may not share this working directory.
 ### Severity
 
 - **styling** and **patterns**: `SUGGESTION` or `NOTE`, never
-  `BLOCKING`. Their findings surface in the verdict's Optional
-  Follow-ups, not Required Actions, and can never make a review
-  REQUEST_CHANGES.
+  `BLOCKING`. They can never make a review REQUEST_CHANGES. Styling
+  findings surface in their own Style Opinions section of the verdict
+  (see "Verdict: Style Opinions section"); patterns findings surface
+  in Optional Follow-ups. Neither goes in Required Actions.
 - **right-sizing**: usually `SUGGESTION` or `NOTE`. It may return
   `BLOCKING` only for gross disproportion (a concrete, sound
   alternative roughly an order of magnitude smaller, or wholly
@@ -267,13 +270,40 @@ Expected overlaps and how to resolve them:
   behavior a missed criterion covers. Merge them, keeping the
   correctness severity and quoting the criterion.
 
+## Verdict: Style Opinions section
+
+The in-session verdict gets a dedicated **Style Opinions** section,
+placed between Required Actions and Optional Follow-ups. Style
+opinions are explicitly requested and I usually want to take them, so
+they must not be buried in Optional Follow-ups as if they were
+throwaway suggestions.
+
+- Every `in_scope` styling finding goes here, one entry each: the
+  `file:line`, the opinion's heading, and the opinion-preferred
+  alternative.
+- If a styling finding was merged with another specialist's finding
+  (e.g. patterns or consistency on the same line), it still belongs
+  here, as long as it cites a style opinion. A merged finding that
+  doesn't cite an opinion goes where its other specialist would
+  put it.
+- Patterns, right-sizing, and the rest keep their existing sections.
+  Never list the same finding in both Style Opinions and Optional
+  Follow-ups.
+- Style Opinions entries never count toward REQUEST_CHANGES, but the
+  section is still shown when it's the only one with content. Omit
+  it only when there are no in-scope styling findings; don't pad it.
+- This only changes the in-session verdict. What's posted to the PR
+  still follows "PR comment style" below: no section headers, and
+  styling findings written as plain-voice preferences.
+
 ## Scope-creep filter
 
 During final panel synthesis — before constructing the verdict or PR
 comments — classify every finding as either `in_scope` or
 `scope_creep`. The full in-session verdict should identify scope-creep
-findings explicitly, but they are not part of Required Actions or
-Optional Follow-ups unless the user explicitly asks for them.
+findings explicitly, but they are not part of Required Actions,
+Style Opinions, or Optional Follow-ups unless the user explicitly asks
+for them.
 
 A finding is scope creep when any of these apply:
 
