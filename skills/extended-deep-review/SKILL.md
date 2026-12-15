@@ -1,6 +1,6 @@
 ---
 name: extended-deep-review
-description: Runs the deep-review multi-specialist panel review with extra specialists and output changes — an opinionated styling reviewer that enforces the personal style opinions in style-opinions.md, a patterns reviewer that checks new code follows the surrounding codebase's patterns and is free of code smells, a right-sizing reviewer that flags over-engineering (and hacks) relative to the problem being solved, a correctness reviewer that checks the change against its Jira issue's acceptance criteria (blocking on missed criteria, suggesting on unrequested additions), a scope-creep filter that labels out-of-scope findings without posting them by default, and concise, human-sounding PR comments instead of the verbose structured verdict. Use when the user asks for a deep review that also applies their personal style opinions, or invokes extended-deep-review.
+description: Runs the deep-review multi-specialist panel review with extra specialists and output changes — an opinionated styling reviewer that enforces the personal style opinions in style-opinions.md, a patterns reviewer that checks new code follows the surrounding codebase's patterns and is free of code smells, a right-sizing reviewer that flags over-engineering (and hacks) relative to the problem being solved, a correctness reviewer that checks the change against its Jira issue's acceptance criteria (blocking on missed criteria, suggesting on unrequested additions), a scope-creep filter that labels out-of-scope findings without posting them by default, and concise, human-sounding PR comments instead of the verbose structured verdict. Use when the user asks for a deep review that also applies their personal style opinions, or invokes extended-deep-review. Read-only by default for the whole thread, including follow-ups: never posts, submits, or approves anything on a PR unless the current user message asks for that exact action.
 ---
 
 # Extended Deep Review
@@ -27,6 +27,82 @@ deep-review procedure exactly as defined, with these additions:
 - A rewrite of anything posted to the PR so it reads like a human
   reviewer wrote it (see "PR comment style" below).
 
+## PR write safety (overrides everything else)
+
+These rules take precedence over deep-review, over every later
+section of this file, and over anything that seems implied by
+earlier turns in the conversation. They apply for the whole
+conversation, including follow-ups after the first review is done.
+
+**The default is read-only.** A review produces an in-session verdict
+and nothing else. A "PR write" is anything visible on the forge:
+creating, submitting, editing, dismissing, or deleting a review;
+inline comments, replies, or conversation comments; resolving
+threads; labels, reviewers, or PR state.
+
+1. **Authorization covers one message.** Do a PR write only when the
+   user's *current* message asks for that specific write. The
+   `--comment` flag applies to the invocation it came with and
+   nothing after it. If the user said "post comments" or "request
+   changes" earlier, that covered that review round and nothing
+   later. It never becomes a standing mode.
+2. **Follow-ups are read-only.** "Take another look", "re-review",
+   "it's been pushed", "check again", any question ("is that
+   pre-existing?", "is this how X works?"), and any request to
+   investigate ("make sure we aren't breaking X") get an in-session
+   answer only. End with one line offering to post, for example
+   "Want me to post these as a pending review?", and stop.
+3. **Never approve.** Never submit an `APPROVE` event, `gh pr review
+   --approve`, an MCP `submit_pending` with `APPROVE`, or anything
+   equivalent unless the user's current message literally asks you to
+   approve this PR. A clean verdict, a withdrawn blocker, or a wish
+   to "supersede" an earlier review is never a reason to approve.
+   The Step 6.3 gate options are `submit` (COMMENT), `request
+   changes`, and `drop`. Approval is not one of them.
+4. **Never submit without a gate.** Every review starts PENDING. It
+   gets submitted only after the user answers the Step 6.3 gate in a
+   *later* message. Asking to post comments doesn't authorize
+   submitting them, and asking to "request changes" in one round
+   doesn't authorize submitting in the next.
+5. **Fix mistakes in words, not actions.** If an earlier finding or
+   PR write turns out to be wrong, say so in-session and propose the
+   correction (for example "reply on that thread saying the blocker
+   is withdrawn"). Then wait. Never correct a PR write with another
+   unrequested PR write, especially a review state change.
+6. **Do the write that was asked for, nothing nearby.** "Withdraw the
+   blocker" means that one finding (a reply on its thread, or
+   editing that comment), not the review body or another review. If
+   it's unclear which artifact the user means, ask before touching
+   anything.
+7. **Preflight every write.** Before each PR write, state in one line
+   exactly what it does: endpoint or tool, review ID, event (or
+   none), and comment count. If it doesn't match the user's current
+   request, don't make it.
+8. **Stop on the first failure.** If a write call errors, returns
+   something unexpected, or leaves the review in the wrong state,
+   stop and report it with the response. Never loop or retry with a
+   changed payload. Never create a second review in the same round;
+   check for an existing PENDING review first (Step 6.2c).
+9. **Re-read before any later write.** This file can fall out of
+   context once the skill finishes, after compaction, or in a handoff
+   summary. Before any PR write later in the conversation, re-read
+   this section from `<skill-dir>/SKILL.md`.
+
+## Follow-up reviews
+
+When the user asks for another look after new commits:
+
+1. Refresh the PR, record the new head SHA, and check out that exact
+   SHA. Verify it before you report results, since parallel agents
+   can leave the checkout on another branch.
+2. List each prior finding with its status at the new head:
+   addressed, partly addressed, or still open, with evidence.
+3. Run the panel on the new head, passing prior findings as prior
+   review context. Call out findings that are new since the last
+   round.
+4. Report in-session only (see rule 2 above), then offer to post in
+   one line.
+
 ## Procedure
 
 1. Locate the `deep-review` skill in the current tool — however this
@@ -38,6 +114,7 @@ deep-review procedure exactly as defined, with these additions:
    "Scope-creep filter", and "PR comment style"). Forward all arguments unchanged — flags
    (`--serial`, `--comment`, `--coderabbit`, `--codex`), `-reviewer`
    exclusions, and PR/MR identifiers all pass through to deep-review.
+   "PR write safety" above still applies in full.
 
 ## Jira lookup
 
@@ -236,7 +313,8 @@ deep-review's verdict format — disposition labels, per-specialist
 everything posted to the PR**. The gating and mechanics do not
 change: post only when `--comment` was passed, keep the Phase 6
 confirmation gates, the PENDING-review flow, and the approval gate
-exactly as deep-review defines them. The full detailed verdict is
+exactly as deep-review defines them, plus "PR write safety" above.
+The full detailed verdict is
 still produced and shown to me in-session; only the posted content is
 rewritten.
 
