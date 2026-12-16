@@ -89,6 +89,17 @@ threads; labels, reviewers, or PR state.
    context once the skill finishes, after compaction, or in a handoff
    summary. Before any PR write later in the conversation, re-read
    this section from `<skill-dir>/SKILL.md`.
+10. **Post with `gh api`, not MCP review tools.** Every review write
+    (create, submit, delete) uses the `gh api` commands in deep-review's
+    `pr-posting.md` (Steps 6.2a through 6.3), even when GitHub or T3 MCP
+    review tools are available and the host prefers them. Those tools
+    split the flow across several calls, and their optional fields
+    change the outcome: GitHub MCP `pull_request_review_write` cannot
+    attach inline comments, and passing `event` (or a T3 `verdict`)
+    on create submits the review instantly. Build the full payload
+    file, run the preflight, and create once. Never set `event`,
+    `verdict`, or any submit-style field on a create, and never fill
+    in an optional field you can't justify for this exact write.
 
 ## Follow-up reviews
 
